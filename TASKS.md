@@ -7,7 +7,7 @@
 
 | Phase | Tasks | Done |
 |---|---|---|
-| 0 · Checks first | T01–T08 | 0 of 8 |
+| 0 · Checks first | T01–T08 | 1 of 8 |
 | 1 · Your core brief | T09–T24 | 0 of 16 |
 | 2 · Sharper judgment | T25–T31 | 0 of 7 |
 | 3 · Fun and depth | T32–T34 | 0 of 3 |
@@ -37,7 +37,7 @@
 
 ## Phase 0 · Checks first
 
-- [ ] **T01 · Set up the laptop** · you
+- [x] **T01 · Set up the laptop** · you
   Install Node 24, pnpm, Postgres 18 and pgvector with Homebrew.
   Done when: each reports its version, a test database can store and search a vector, and the database refuses connections from other devices and without a password.
 - [ ] **T02 · Repo skeleton** · you · after T01
