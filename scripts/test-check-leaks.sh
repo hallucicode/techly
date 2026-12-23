@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Proves check-leaks.sh blocks what it should and lets normal work through.
+# Fake secrets are assembled at run time, so none appear in this file.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 TECHLY_PRIVATE_TERMS="$tmp/terms" CI=
+mkdir -p "$HOME"; echo "Zaphod" > "$tmp/terms"
+r32="$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8)"; at='@'
+mkdir "$tmp/results"
+
+new_repo() { # each case gets its own folder, so cases can run side by side
+  local d="$tmp/case-$1"; mkdir "$d"
+  git init -q --bare "$d/remote"; git init -q "$d/repo"; cd "$d/repo"
+  git config user.name tester; git config user.email "1+tester${at}users.noreply.github.com"
+  git remote add origin "$d/remote"
+  mkdir scripts; cp "$root/scripts/check-leaks.sh" scripts/; cp -R "$root/.githooks" .
+  git config core.hooksPath .githooks
+}
+# Run a command and say what happened. "blocked" needs the real message, so a crash can't pass as a block.
+outcome() {
+  if out="$("$@" 2>&1)"; then echo allowed
+  elif printf '%s' "$out" | grep -q '^BLOCKED:'; then echo blocked
+  else echo "crashed: $out"; fi
+}
+result() { # name, wanted, got
+  if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1 (wanted $2, got $3)"; fi > "$tmp/results/$1"
+}
+commit_case() { # name, wanted, file, text
+  new_repo "$1"; mkdir -p "$(dirname "$3")"; printf '%s\n' "$4" > "$3"; git add -f "$3"
+  result "$1" "$2" "$(outcome git commit -qm "Add file")"
+  # The value must never be printed: the logs are public.
+  if [ "$2" = blocked ] && [ "${5:-}" != name-only ]; then
+    if git commit -qm "Add file" 2>&1 | grep -qaF -- "$4"; then got=shown; else got=hidden; fi
+    result "$1, value kept out of the log" hidden "$got"
+  fi
+}
+real_email() { new_repo "$1"; git config user.email "real.person${at}mail.com"; echo hi > a; git add a
+  result "$1" blocked "$(outcome git commit -qm x)"; }
+big_file() { new_repo "$1"; head -c 1100000 /dev/zero | tr '\0' 'x' > big.txt; git add big.txt
+  result "$1" blocked "$(outcome git commit -qm x)"; }
+# A key added and then deleted is still in the history, so the push must be blocked.
+deleted_key() { new_repo "$1"; echo "gh""p_$r32" > a; git add a; git commit -q --no-verify -m one
+  git rm -q a; git commit -q --no-verify -m two
+  result "$1" blocked "$(outcome git push -q origin HEAD:refs/heads/x)"
+  result "$1, GitHub check" blocked "$(outcome scripts/check-leaks.sh all)"; }
+message_word() { new_repo "$1"; echo hi > a; git add a; git commit -q -m "for Zaphod" 2>/dev/null
+  result "$1" blocked "$(outcome git push -q origin HEAD:refs/heads/x)"; }
+normal_push() { new_repo "$1"; echo hi > a; git add a; git commit -q -m "Add greeting" 2>/dev/null
+  result "$1" allowed "$(outcome git push -q origin HEAD:refs/heads/x)"; }
+
+commit_case "Anthropic key"            blocked a.ts   "const k = 'sk-""ant-api03-$r32'" &
+commit_case "GitHub token"             blocked a.ts   "gh""p_$r32" &
+commit_case "AWS key"                  blocked a.ts   "AK""IAABCDEFGHIJKLMNOP" &
+commit_case "private key"              blocked a.txt  "-----BEGIN RSA PRIV""ATE KEY-----" &
+commit_case "database password in URL" blocked a.ts   "postgres://me:hunter22${at}db.host.io/x" &
+commit_case "secret in code"           blocked a.ts   "const api""Key = 'q8w7e6r5t4y3u2i1'" &
+commit_case "secret in settings file"  blocked a.sh   "MY_TO""KEN=q8w7e6r5t4y3u2i1" &
+commit_case "email address"            blocked a.md   "write to someone${at}mail.com" &
+commit_case "home folder path"         blocked a.md   "/Us""ers/arthur/news" &
+commit_case "private word"             blocked a.md   "made for zaphod" &
+commit_case "private word in file name" blocked zaphod.md "hello" name-only &
+wait
+commit_case "key hidden in a binary"   blocked a.bin  "$(printf '\001\002')gh""p_$r32" &
+commit_case "dotenv file"              blocked .env   "A=1" name-only &
+commit_case "database dump"            blocked x.dump "x" name-only &
+commit_case "normal code"              allowed a.ts   "const apiKey = process.env.ANTHROPIC_API_KEY" &
+commit_case "sample env file"          allowed .env.example "ANTHROPIC_API_KEY=" &
+commit_case "package versions and noreply" allowed a.md "@types/node${at}24.0.0-rc.abc noreply${at}anthropic.com a${at}example.com logo${at}2x.png" &
+real_email   "real email as commit author" &
+big_file     "file over 1 MB" &
+deleted_key  "key deleted in a later commit" &
+message_word "private word in a commit message" &
+normal_push  "normal push" &
+wait
+
+cat "$tmp"/results/*
+total="$(cat "$tmp"/results/* | wc -l | tr -d ' ')"; fails="$(cat "$tmp"/results/* | grep -vc '^ok' || true)"
+echo "$total checks, $fails failed"
+# A case that dies early writes no result, so the count is checked too.
+[ "$fails" = 0 ] && [ "$total" = 34 ]
