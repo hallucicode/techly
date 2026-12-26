@@ -31,7 +31,7 @@ g() { git -c core.quotePath=false -c color.ui=false "$@"; }
 added_lines() {
   tr -d '\000' | awk -v prefix="$1" -v where="$tmp/where" -v text="$tmp/text" '
     /^diff --git / { hunk = 0; next }
-    !hunk && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
+    !hunk && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); sub(/\t$/, "", file); next }
     /^@@ / { hunk = 1; split($3, a, ","); line = substr(a[1], 2) + 0; next }
     hunk && /^\+/ { print prefix file ":" line >> where; print substr($0, 2) >> text; line++ }
   '
@@ -73,6 +73,10 @@ scan_tag() { # an annotated tag carries its own message and author
     printf '%s\n' "$tag" | add_text "tag message or author"
     object="$(head -n 1 <<< "$tag" | cut -d' ' -f2)"
   done
+  # A tag can point straight at a file, which no commit scan would reach.
+  if [ "$(git cat-file -t "$object")" != commit ]; then
+    echo "check-leaks: only commits can be pushed, not a tag on a file" >&2; exit 2
+  fi
 }
 
 check_identity() {

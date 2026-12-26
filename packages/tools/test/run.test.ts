@@ -36,6 +36,9 @@ test("a skipped test is a failure", () => {
   expect(passed("Tests  13 passed | 1 skipped (14)")).toBe(false);
   expect(passed("Tests  13 passed | 1 todo (14)")).toBe(false);
   expect(passed("Test Files  1 passed | 1 skipped (2)")).toBe(false);
+  // Coloured, as Vitest prints it when colour is forced on.
+  expect(passed("\x1b[2m      Tests \x1b[22m \x1b[33m1 skipped\x1b[39m (1)")).toBe(false);
+  expect(passed("Tested 12 feeds, 1 skipped\nTests  2 passed (2)")).toBe(true);
   expect(noneSkipped({ ok: false, output: "Tests  1 failed (1)" }).ok).toBe(false);
 });
 

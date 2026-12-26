@@ -1,13 +1,16 @@
 // Nothing slips past the checks by being in an unexpected place.
 import { execFileSync } from "node:child_process";
-import { matchesGlob } from "node:path";
+import { existsSync } from "node:fs";
+import { join, matchesGlob } from "node:path";
 import { expect, test } from "vitest";
 import checks from "../../../vitest.checks.config.ts";
 import unit from "../../../vitest.config.ts";
 import { root, run } from "../src/run.ts";
 
 const list = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-const files = execFileSync("git", list, { cwd: root, encoding: "utf8" }).split("\0");
+const listed = execFileSync("git", list, { cwd: root, encoding: "utf8" }).split("\0");
+// A file that was just moved or deleted is still listed until that's staged.
+const files = listed.filter((file) => file && existsSync(join(root, file)));
 const patterns = [unit, checks].flatMap((config) => config.test?.include ?? []);
 const runs = (file: string) => patterns.some((pattern) => matchesGlob(file, pattern));
 

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
 
@@ -52,7 +53,8 @@ export function runAll(steps: Step[]): Promise<StepResult[]> {
 
 /** Vitest passes when tests are skipped. Here a skipped or unfinished test is a failure. */
 export function noneSkipped(result: Result): Result {
-  if (!result.ok || !/^\s*Test.*\b\d+ (skipped|todo)\b/m.test(result.output)) return result;
+  const totals = /^\s*(Test Files|Tests)\s.*\b\d+ (skipped|todo)\b/m;
+  if (!result.ok || !totals.test(stripVTControlCharacters(result.output))) return result;
   return { ok: false, output: `Some tests were skipped.\n${result.output}` };
 }
 

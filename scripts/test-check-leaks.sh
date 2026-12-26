@@ -58,6 +58,18 @@ colour() { new_repo "$1"; git config color.diff always; echo "gh""p_$r32" > a; g
 tag_message() { new_repo "$1"; echo hi > a; git add a; git commit -qm x 2>/dev/null
   git tag -a v1 -m "for Zaphod"; git push -q origin HEAD:refs/heads/x 2>/dev/null
   result "$1" blocked "$(outcome git push -q origin v1)"; }
+nested_tag() { new_repo "$1"; echo hi > a; git add a; git commit -qm x 2>/dev/null
+  git tag -a inner -m "for Zaphod"; git tag -a outer -m "fine" inner; git push -q origin HEAD:refs/heads/x 2>/dev/null
+  result "$1" blocked "$(outcome git push -q origin outer)"; }
+file_tag() { new_repo "$1"; git tag v1 "$(echo "gh""p_$r32" | git hash-object -w --stdin)"
+  result "$1" refused "$(refusal git push -q origin v1)"; }
+grep_fails() { new_repo "$1"; mkdir ../bin; printf '#!/bin/sh\nexit 2\n' > ../bin/grep; chmod +x ../bin/grep; echo hi > a; git add a
+  local got; if PATH="$PWD/../bin:$PATH" scripts/check-leaks.sh staged > /dev/null 2>&1; then got=allowed; else got=refused; fi
+  result "$1" refused "$got"; }
+name_with_space() { new_repo "$1"; echo "gh""p_$r32" > "a b.txt"; git add .
+  local out got=lost; out="$(scripts/check-leaks.sh staged 2>&1 || true)"
+  if grep -qE 'a b\.txt:1 +GitHub token' <<< "$out"; then got=named; fi
+  result "$1" named "$got"; }
 git_fails() { new_repo "$1"; echo hi > a; git add a; git commit -qm x 2>/dev/null
   no_such_commit() { echo "refs/heads/x $(printf 'a%.0s' {1..40}) refs/heads/x 0" | scripts/check-leaks.sh push; }
   result "$1, unknown commit" refused "$(refusal no_such_commit)"
@@ -108,6 +120,10 @@ wait
 colour       "key, with coloured diffs turned on" &
 tag_message  "private word in a tag message" &
 git_fails    "git fails" &
+nested_tag   "private word in a tag of a tag" &
+file_tag     "tag that points at a file" &
+grep_fails   "a search fails" &
+name_with_space "rule is shown for a file name with a space" &
 unpushed     "key in a commit that skipped the hook" &
 word_list    "private word, list with Windows line endings" refused 'Zaphod\r\n' 600 &
 word_list    "private word, list can't be read" refused 'Zaphod\n' 000 &
@@ -117,4 +133,4 @@ cat "$tmp"/results/*
 total="$(cat "$tmp"/results/* | wc -l | tr -d ' ')"; fails="$(cat "$tmp"/results/* | grep -vc '^ok' || true)"
 echo "$total checks, $fails failed"
 # A case that dies early writes no result, so the count is checked too.
-[ "$fails" = 0 ] && [ "$total" = 57 ]
+[ "$fails" = 0 ] && [ "$total" = 61 ]

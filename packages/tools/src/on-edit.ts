@@ -25,7 +25,8 @@ export async function checkEdit(file: string) {
   const results = await runAll([
     {
       name: "lint and format",
-      run: () => run("biome", ["check", "--write", "--no-errors-on-unmatched", file]),
+      run: () =>
+        run("biome", ["check", "--write", "--error-on-warnings", "--no-errors-on-unmatched", file]),
     },
   ]);
   if (affectsTypes(file)) {
