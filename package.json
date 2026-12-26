@@ -11,6 +11,7 @@
     "verify-fast": "node packages/tools/src/verify-fast.ts",
     "test": "vitest run",
     "test:checks": "vitest run --config vitest.checks.config.ts",
+    "reviewed": "node packages/tools/src/review.ts record",
     "fix": "biome check --write ."
   },
   "devDependencies": {

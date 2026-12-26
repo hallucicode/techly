@@ -15,8 +15,21 @@ This repo is public. Keys, personal data, article text and labels never go in it
 3. Write the failing test, then the code.
 4. Run `pnpm verify-fast`. The task isn't done until it passes.
 5. In the same pull request, tick the task and update the count in `TASKS.md`.
+6. Get it reviewed, then open the pull request.
 
 Never make a check pass by weakening it: don't delete or skip a test, loosen a rule or lower a pass mark. If a check is wrong, say so in the pull request.
+
+## Review
+
+Before a pull request is opened, a separate Claude reads it. This applies to every pull request.
+
+1. Commit, then start the `reviewer` agent. Give it the branch and the spec, and nothing about how you built it.
+2. Check each finding yourself. Fix the real ones, with a test where one was missing.
+3. After a fix, have the same reviewer read the new changes.
+4. Run `pnpm reviewed "what it found and what you did"`. It records the review of that exact commit.
+5. In the pull request, say what the review found and anything you chose not to fix, and why.
+
+A hook refuses to open or merge a pull request whose latest commit has no recorded review. Never record a review that didn't happen.
 
 ## Commands
 
@@ -26,6 +39,7 @@ Never make a check pass by weakening it: don't delete or skip a test, loosen a r
 | `pnpm verify-fast`               | Types, lint and format, unit tests and the leak check. Offline, takes seconds |
 | `pnpm test`                      | Unit tests only                                                               |
 | `pnpm test:checks`               | Proves the checks catch planted mistakes. Run it after changing a check       |
+| `pnpm reviewed "result"`         | Records that the current commit was reviewed                                  |
 | `pnpm fix`                       | Fixes formatting and simple lint problems                                     |
 
 After every edit, a hook checks the file's format and lint, all types, and the related tests. If it reports a problem, fix that before going on.
