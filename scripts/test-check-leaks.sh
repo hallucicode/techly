@@ -21,7 +21,7 @@ new_repo() { # each case gets its own folder, so cases can run side by side
 # Run a command and say what happened. "blocked" needs the real message, so a crash can't pass as a block.
 outcome() {
   if out="$("$@" 2>&1)"; then echo allowed
-  elif printf '%s' "$out" | grep -q '^BLOCKED:'; then echo blocked
+  elif grep -q '^BLOCKED:' <<< "$out"; then echo blocked
   else echo "crashed: $out"; fi
 }
 result() { # name, wanted, got
@@ -32,7 +32,9 @@ commit_case() { # name, wanted, file, text
   result "$1" "$2" "$(outcome git commit -qm "Add file")"
   # The value must never be printed: the logs are public.
   if [ "$2" = blocked ] && [ "${5:-}" != name-only ]; then
-    if git commit -qm "Add file" 2>&1 | grep -qaF -- "$4"; then got=shown; else got=hidden; fi
+    # No pipe into grep -q: it stops reading early, and pipefail would turn a match into "hidden".
+    out="$(git commit -qm "Add file" 2>&1 | tr -d '\000' || true)"
+    if grep -qaF -- "$4" <<< "$out"; then got=shown; else got=hidden; fi
     result "$1, value kept out of the log" hidden "$got"
   fi
 }

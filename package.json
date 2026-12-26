@@ -1,0 +1,23 @@
+{
+  "name": "techly",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0",
+    "pnpm": "^12.30.1"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "verify-fast": "node packages/tools/src/verify-fast.ts",
+    "test": "vitest run",
+    "test:checks": "vitest run --config vitest.checks.config.ts",
+    "fix": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

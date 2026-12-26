@@ -1,0 +1,21 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Exact versions only, at least 7 days old (in minutes). Checked again on every install.
+savePrefix: ""
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+
+# Packages can't run install scripts. An unlisted one that tries makes the install fail.
+strictDepBuilds: true
+allowBuilds:
+  fsevents: false
+
+# Nothing gets installed unless someone runs `pnpm install`.
+verifyDepsBeforeRun: error
+pmOnFail: error
+runtime: false
+engineStrict: true
