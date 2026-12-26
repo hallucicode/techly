@@ -1,6 +1,7 @@
 // A throwaway Postgres for tests: its own server in a temporary folder, deleted afterwards.
 // It has no network address, so it needs no password, and it never touches the real database.
 import { type ChildProcess, spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,17 +31,22 @@ export async function startPostgres(): Promise<TestPostgres> {
     if (!result.ok) throw new Error(`${command} failed:\n${result.output}`);
     return result.output;
   };
-  // If the tests are interrupted, the server stops with them.
-  const kill = () => server?.kill("SIGQUIT");
+  // If the tests are interrupted, the server and its folder go with them.
+  const kill = () => {
+    server?.kill("SIGQUIT");
+    rmSync(dir, { recursive: true, force: true });
+  };
+  const interrupted = () => process.exit(1);
 
   async function stop() {
     await Promise.all(pools.map((pool) => pool.end()));
-    if (server && server.exitCode === null) {
+    if (server && server.exitCode === null && server.signalCode === null) {
       const closed = new Promise((resolve) => server?.once("close", resolve));
       server.kill("SIGINT");
       await closed;
     }
     process.off("exit", kill);
+    process.off("SIGTERM", interrupted);
     await rm(dir, { recursive: true, force: true });
   }
 
@@ -52,6 +58,7 @@ export async function startPostgres(): Promise<TestPostgres> {
       stdio: "ignore",
     });
     process.on("exit", kill);
+    process.on("SIGTERM", interrupted);
     server.on("error", () => {});
     await waitUntilReady(dir);
   } catch (error) {
@@ -61,6 +68,8 @@ export async function startPostgres(): Promise<TestPostgres> {
 
   const connect = (database: string) => {
     const pool = new pg.Pool({ host: dir, user, database });
+    // pool.end() returns before its connections have closed, so stopping the server can reach one.
+    pool.on("error", () => {});
     pools.push(pool);
     return pool;
   };

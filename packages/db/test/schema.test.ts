@@ -15,6 +15,7 @@ const personal = [
   "source_follows",
 ];
 const shared = [
+  "article_sources",
   "articles",
   "eval_runs",
   "heartbeats",
@@ -51,4 +52,6 @@ test.each(shared.filter((name) => name !== "users"))("no reader's data in %s", (
   const table = tables.get(name);
   if (!table) throw new Error(`no table called ${name}`);
   expect(Object.keys(getTableColumns(table))).not.toContain("userId");
+  const targets = getTableConfig(table).foreignKeys.map((key) => key.reference().foreignTable);
+  expect(targets.map(getTableName)).not.toContain("users");
 });

@@ -1,9 +1,81 @@
 {
-  "id": "2d249f47-46d5-4be0-ab5a-9447527774de",
-  "prevId": "9c31e1c5-99cb-4862-847f-57bd45803d2a",
+  "id": "67b0394e-934c-44df-b81c-b6835e3d54df",
+  "prevId": "4ce1c113-5eda-402e-9b61-4be2372304be",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.article_sources": {
+      "name": "article_sources",
+      "schema": "",
+      "columns": {
+        "article_id": {
+          "name": "article_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "article_sources_source_id_index": {
+          "name": "article_sources_source_id_index",
+          "columns": [
+            {
+              "expression": "source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "article_sources_article_id_articles_id_fk": {
+          "name": "article_sources_article_id_articles_id_fk",
+          "tableFrom": "article_sources",
+          "tableTo": "articles",
+          "columnsFrom": ["article_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "article_sources_source_id_sources_id_fk": {
+          "name": "article_sources_source_id_sources_id_fk",
+          "tableFrom": "article_sources",
+          "tableTo": "sources",
+          "columnsFrom": ["source_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "article_sources_article_id_source_id_pk": {
+          "name": "article_sources_article_id_source_id_pk",
+          "columns": ["article_id", "source_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.articles": {
       "name": "articles",
       "schema": "",
@@ -20,12 +92,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "title": {
           "name": "title",
@@ -93,34 +159,9 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "articles_source_id_index": {
-          "name": "articles_source_id_index",
-          "columns": [
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
-      "foreignKeys": {
-        "articles_source_id_sources_id_fk": {
-          "name": "articles_source_id_sources_id_fk",
-          "tableFrom": "articles",
-          "tableTo": "sources",
-          "columnsFrom": ["source_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "articles_url_unique": {
@@ -173,9 +214,9 @@
           "primaryKey": false,
           "notNull": true
         },
-        "minutes": {
-          "name": "minutes",
-          "type": "smallint",
+        "seconds": {
+          "name": "seconds",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
@@ -211,15 +252,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "brief_items_brief_id_briefs_id_fk": {
-          "name": "brief_items_brief_id_briefs_id_fk",
-          "tableFrom": "brief_items",
-          "tableTo": "briefs",
-          "columnsFrom": ["brief_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "brief_items_story_id_stories_id_fk": {
           "name": "brief_items_story_id_stories_id_fk",
           "tableFrom": "brief_items",
@@ -229,12 +261,21 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "brief_items_summary_id_summaries_id_fk": {
-          "name": "brief_items_summary_id_summaries_id_fk",
+        "brief_items_brief_id_user_id_briefs_id_user_id_fk": {
+          "name": "brief_items_brief_id_user_id_briefs_id_user_id_fk",
+          "tableFrom": "brief_items",
+          "tableTo": "briefs",
+          "columnsFrom": ["brief_id", "user_id"],
+          "columnsTo": ["id", "user_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "brief_items_story_id_summary_id_summaries_story_id_id_fk": {
+          "name": "brief_items_story_id_summary_id_summaries_story_id_id_fk",
           "tableFrom": "brief_items",
           "tableTo": "summaries",
-          "columnsFrom": ["summary_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["story_id", "summary_id"],
+          "columnsTo": ["story_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -257,6 +298,10 @@
         "brief_items_score": {
           "name": "brief_items_score",
           "value": "\"brief_items\".\"score\" between 0 and 100"
+        },
+        "brief_items_seconds": {
+          "name": "brief_items_seconds",
+          "value": "\"brief_items\".\"seconds\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -337,6 +382,11 @@
           "name": "briefs_userId_day_unique",
           "nullsNotDistinct": false,
           "columns": ["user_id", "day"]
+        },
+        "briefs_id_userId_unique": {
+          "name": "briefs_id_userId_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id", "user_id"]
         }
       },
       "policies": {},
@@ -416,7 +466,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "eval_runs_cost": {
+          "name": "eval_runs_cost",
+          "value": "\"eval_runs\".\"cost_usd\" between 0 and 1000"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.events": {
@@ -533,12 +588,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "events_undoes_events_id_fk": {
-          "name": "events_undoes_events_id_fk",
+        "events_undoes_user_id_events_id_user_id_fk": {
+          "name": "events_undoes_user_id_events_id_user_id_fk",
           "tableFrom": "events",
           "tableTo": "events",
-          "columnsFrom": ["undoes"],
-          "columnsTo": ["id"],
+          "columnsFrom": ["undoes", "user_id"],
+          "columnsTo": ["id", "user_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -549,17 +604,30 @@
           "name": "events_undoes_unique",
           "nullsNotDistinct": false,
           "columns": ["undoes"]
+        },
+        "events_id_userId_unique": {
+          "name": "events_id_userId_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id", "user_id"]
         }
       },
       "policies": {},
       "checkConstraints": {
         "events_undo": {
           "name": "events_undo",
-          "value": "(\"events\".\"kind\" = 'undo') = (\"events\".\"undoes\" is not null)"
+          "value": "(\"events\".\"kind\" = 'undo') = (\"events\".\"undoes\" is not null) and \"events\".\"undoes\" is distinct from \"events\".\"id\""
+        },
+        "events_target": {
+          "name": "events_target",
+          "value": "\"events\".\"kind\" in ('undo', 'missed_this') or num_nonnulls(\"events\".\"story_id\", \"events\".\"article_id\") > 0"
         },
         "events_seconds": {
           "name": "events_seconds",
-          "value": "\"events\".\"seconds\" >= 0"
+          "value": "(\"events\".\"kind\" = 'read_time') = (\"events\".\"seconds\" is not null) and coalesce(\"events\".\"seconds\", 0) >= 0"
+        },
+        "events_reason": {
+          "name": "events_reason",
+          "value": "\"events\".\"reason\" is null or \"events\".\"kind\" = 'less_like_this'"
         }
       },
       "isRLSEnabled": false
@@ -913,7 +981,7 @@
       "checkConstraints": {
         "llm_calls_cost": {
           "name": "llm_calls_cost",
-          "value": "\"llm_calls\".\"cost_usd\" >= 0"
+          "value": "\"llm_calls\".\"cost_usd\" between 0 and 1000"
         }
       },
       "isRLSEnabled": false
@@ -1130,7 +1198,7 @@
         },
         "settings_cap": {
           "name": "settings_cap",
-          "value": "\"settings\".\"monthly_cap_usd\" >= 0"
+          "value": "\"settings\".\"monthly_cap_usd\" between 0 and 1000"
         }
       },
       "isRLSEnabled": false
@@ -1485,23 +1553,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "summaries_story_id_index": {
-          "name": "summaries_story_id_index",
-          "columns": [
-            {
-              "expression": "story_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "summaries_story_id_stories_id_fk": {
           "name": "summaries_story_id_stories_id_fk",
@@ -1523,7 +1575,13 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "summaries_storyId_id_unique": {
+          "name": "summaries_storyId_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["story_id", "id"]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "summaries_read_worth": {

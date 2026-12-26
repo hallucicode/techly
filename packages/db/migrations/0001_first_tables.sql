@@ -5,10 +5,16 @@ CREATE TYPE "public"."interest_kind" AS ENUM('category', 'topic');--> statement-
 CREATE TYPE "public"."run_status" AS ENUM('running', 'done', 'failed');--> statement-breakpoint
 CREATE TYPE "public"."source_kind" AS ENUM('rss', 'hacker_news', 'arxiv');--> statement-breakpoint
 CREATE TYPE "public"."verdict" AS ENUM('read', 'gist', 'skip');--> statement-breakpoint
+CREATE TABLE "article_sources" (
+	"article_id" uuid NOT NULL,
+	"source_id" uuid NOT NULL,
+	"seen_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "article_sources_article_id_source_id_pk" PRIMARY KEY("article_id","source_id")
+);
+--> statement-breakpoint
 CREATE TABLE "articles" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"url" text NOT NULL,
-	"source_id" uuid,
 	"title" text NOT NULL,
 	"published_at" timestamp with time zone NOT NULL,
 	"text" text,
@@ -27,13 +33,14 @@ CREATE TABLE "brief_items" (
 	"summary_id" uuid,
 	"position" smallint NOT NULL,
 	"score" smallint NOT NULL,
-	"minutes" smallint NOT NULL,
+	"seconds" integer NOT NULL,
 	"must_know" boolean DEFAULT false NOT NULL,
 	"verdict" "verdict" NOT NULL,
 	"why" text NOT NULL,
 	CONSTRAINT "brief_items_brief_id_story_id_pk" PRIMARY KEY("brief_id","story_id"),
 	CONSTRAINT "brief_items_briefId_position_unique" UNIQUE("brief_id","position"),
-	CONSTRAINT "brief_items_score" CHECK ("brief_items"."score" between 0 and 100)
+	CONSTRAINT "brief_items_score" CHECK ("brief_items"."score" between 0 and 100),
+	CONSTRAINT "brief_items_seconds" CHECK ("brief_items"."seconds" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "briefs" (
@@ -44,7 +51,8 @@ CREATE TABLE "briefs" (
 	"job_run_id" uuid,
 	"delivered_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "briefs_userId_day_unique" UNIQUE("user_id","day")
+	CONSTRAINT "briefs_userId_day_unique" UNIQUE("user_id","day"),
+	CONSTRAINT "briefs_id_userId_unique" UNIQUE("id","user_id")
 );
 --> statement-breakpoint
 CREATE TABLE "eval_runs" (
@@ -57,7 +65,8 @@ CREATE TABLE "eval_runs" (
 	"pass_mark" numeric(6, 4) NOT NULL,
 	"passed" boolean NOT NULL,
 	"cost_usd" numeric(12, 6) DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "eval_runs_cost" CHECK ("eval_runs"."cost_usd" between 0 and 1000)
 );
 --> statement-breakpoint
 CREATE TABLE "events" (
@@ -71,8 +80,11 @@ CREATE TABLE "events" (
 	"undoes" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "events_undoes_unique" UNIQUE("undoes"),
-	CONSTRAINT "events_undo" CHECK (("events"."kind" = 'undo') = ("events"."undoes" is not null)),
-	CONSTRAINT "events_seconds" CHECK ("events"."seconds" >= 0)
+	CONSTRAINT "events_id_userId_unique" UNIQUE("id","user_id"),
+	CONSTRAINT "events_undo" CHECK (("events"."kind" = 'undo') = ("events"."undoes" is not null) and "events"."undoes" is distinct from "events"."id"),
+	CONSTRAINT "events_target" CHECK ("events"."kind" in ('undo', 'missed_this') or num_nonnulls("events"."story_id", "events"."article_id") > 0),
+	CONSTRAINT "events_seconds" CHECK (("events"."kind" = 'read_time') = ("events"."seconds" is not null) and coalesce("events"."seconds", 0) >= 0),
+	CONSTRAINT "events_reason" CHECK ("events"."reason" is null or "events"."kind" = 'less_like_this')
 );
 --> statement-breakpoint
 CREATE TABLE "heartbeats" (
@@ -116,7 +128,7 @@ CREATE TABLE "llm_calls" (
 	"batch" boolean DEFAULT false NOT NULL,
 	"error" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "llm_calls_cost" CHECK ("llm_calls"."cost_usd" >= 0)
+	CONSTRAINT "llm_calls_cost" CHECK ("llm_calls"."cost_usd" between 0 and 1000)
 );
 --> statement-breakpoint
 CREATE TABLE "problems" (
@@ -148,7 +160,7 @@ CREATE TABLE "settings" (
 	CONSTRAINT "settings_days" CHECK ("settings"."days" <@ '{1,2,3,4,5,6,7}'::smallint[]),
 	CONSTRAINT "settings_minutes" CHECK ("settings"."minutes" > 0),
 	CONSTRAINT "settings_alerts" CHECK ("settings"."alerts_per_day" between 0 and 2),
-	CONSTRAINT "settings_cap" CHECK ("settings"."monthly_cap_usd" >= 0)
+	CONSTRAINT "settings_cap" CHECK ("settings"."monthly_cap_usd" between 0 and 1000)
 );
 --> statement-breakpoint
 CREATE TABLE "source_follows" (
@@ -202,6 +214,7 @@ CREATE TABLE "summaries" (
 	"prompt_version" text NOT NULL,
 	"model" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "summaries_storyId_id_unique" UNIQUE("story_id","id"),
 	CONSTRAINT "summaries_read_worth" CHECK ("summaries"."read_worth" between 0 and 100)
 );
 --> statement-breakpoint
@@ -210,17 +223,18 @@ CREATE TABLE "users" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "articles" ADD CONSTRAINT "articles_source_id_sources_id_fk" FOREIGN KEY ("source_id") REFERENCES "public"."sources"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "article_sources" ADD CONSTRAINT "article_sources_article_id_articles_id_fk" FOREIGN KEY ("article_id") REFERENCES "public"."articles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "article_sources" ADD CONSTRAINT "article_sources_source_id_sources_id_fk" FOREIGN KEY ("source_id") REFERENCES "public"."sources"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_brief_id_briefs_id_fk" FOREIGN KEY ("brief_id") REFERENCES "public"."briefs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_story_id_stories_id_fk" FOREIGN KEY ("story_id") REFERENCES "public"."stories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_summary_id_summaries_id_fk" FOREIGN KEY ("summary_id") REFERENCES "public"."summaries"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_brief_id_user_id_briefs_id_user_id_fk" FOREIGN KEY ("brief_id","user_id") REFERENCES "public"."briefs"("id","user_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "brief_items" ADD CONSTRAINT "brief_items_story_id_summary_id_summaries_story_id_id_fk" FOREIGN KEY ("story_id","summary_id") REFERENCES "public"."summaries"("story_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "briefs" ADD CONSTRAINT "briefs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "briefs" ADD CONSTRAINT "briefs_job_run_id_job_runs_id_fk" FOREIGN KEY ("job_run_id") REFERENCES "public"."job_runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_story_id_stories_id_fk" FOREIGN KEY ("story_id") REFERENCES "public"."stories"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_article_id_articles_id_fk" FOREIGN KEY ("article_id") REFERENCES "public"."articles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "events" ADD CONSTRAINT "events_undoes_events_id_fk" FOREIGN KEY ("undoes") REFERENCES "public"."events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_undoes_user_id_events_id_user_id_fk" FOREIGN KEY ("undoes","user_id") REFERENCES "public"."events"("id","user_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "interests" ADD CONSTRAINT "interests_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_runs" ADD CONSTRAINT "job_runs_parent_id_job_runs_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."job_runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "llm_calls" ADD CONSTRAINT "llm_calls_job_run_id_job_runs_id_fk" FOREIGN KEY ("job_run_id") REFERENCES "public"."job_runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -232,13 +246,12 @@ ALTER TABLE "story_articles" ADD CONSTRAINT "story_articles_story_id_stories_id_
 ALTER TABLE "story_articles" ADD CONSTRAINT "story_articles_article_id_articles_id_fk" FOREIGN KEY ("article_id") REFERENCES "public"."articles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "summaries" ADD CONSTRAINT "summaries_story_id_stories_id_fk" FOREIGN KEY ("story_id") REFERENCES "public"."stories"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "summaries" ADD CONSTRAINT "summaries_article_id_articles_id_fk" FOREIGN KEY ("article_id") REFERENCES "public"."articles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "article_sources_source_id_index" ON "article_sources" USING btree ("source_id");--> statement-breakpoint
 CREATE INDEX "articles_published_at_index" ON "articles" USING btree ("published_at");--> statement-breakpoint
-CREATE INDEX "articles_source_id_index" ON "articles" USING btree ("source_id");--> statement-breakpoint
 CREATE INDEX "events_user_id_created_at_index" ON "events" USING btree ("user_id","created_at");--> statement-breakpoint
 CREATE INDEX "job_runs_job_started_at_index" ON "job_runs" USING btree ("job","started_at");--> statement-breakpoint
 CREATE INDEX "job_runs_parent_id_index" ON "job_runs" USING btree ("parent_id");--> statement-breakpoint
 CREATE INDEX "llm_calls_created_at_index" ON "llm_calls" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "llm_calls_job_run_id_index" ON "llm_calls" USING btree ("job_run_id");--> statement-breakpoint
 CREATE INDEX "rules_user_id_index" ON "rules" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "stories_last_article_at_index" ON "stories" USING btree ("last_article_at");--> statement-breakpoint
-CREATE INDEX "summaries_story_id_index" ON "summaries" USING btree ("story_id");
+CREATE INDEX "stories_last_article_at_index" ON "stories" USING btree ("last_article_at");

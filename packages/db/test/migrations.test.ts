@@ -1,6 +1,7 @@
-import { cp, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -11,7 +12,7 @@ import { startPostgres, type TestPostgres } from "./postgres.ts";
 let postgres: TestPostgres;
 beforeAll(async () => {
   postgres = await startPostgres();
-});
+}, 30_000);
 afterAll(() => postgres?.stop());
 
 test("an empty database gets every table", async () => {
@@ -36,7 +37,35 @@ test("running again changes nothing", async () => {
   expect(after).toEqual(before);
 });
 
-test("the migrations match the schema", async () => {
+/** The order of columns and statements doesn't matter, only what they say. */
+const inAnyOrder = (sql: string) =>
+  sql
+    .split(/;\n/)
+    .map((statement) => statement.split("\n").map((line) => line.replace(/,$/, "")))
+    .map((lines) => lines.sort().join("\n").trim())
+    .sort();
+
+test("the migrations build exactly the tables in the schema", async () => {
+  const migrated = await postgres.empty();
+  await migrate(connect(migrated));
+  await migrated.query("drop schema drizzle cascade");
+
+  // The same tables, straight from schema.ts, plus the migrations written by hand.
+  const direct = await postgres.empty();
+  const byHand = (name: string) => readFile(join(migrationsFolder, `${name}.sql`), "utf8");
+  const tables = await generateMigration(
+    generateDrizzleJson({}),
+    generateDrizzleJson(schema, undefined, undefined, "snake_case"),
+  );
+  await direct.query(await byHand("0000_vector_extension"));
+  for (const statement of tables) await direct.query(statement);
+  await direct.query(await byHand("0002_events_only_added"));
+
+  const [actual, wanted] = [await postgres.structure(migrated), await postgres.structure(direct)];
+  expect(inAnyOrder(actual)).toEqual(inAnyOrder(wanted));
+});
+
+test("no table change is waiting for a migration", async () => {
   // Generating from the current tables must find nothing left to write.
   const copy = await mkdtemp(join(tmpdir(), "techly-migrations-"));
   try {

@@ -7,6 +7,7 @@ import {
   check,
   customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -26,6 +27,8 @@ const id = () => uuid().primaryKey().default(sql`uuidv7()`);
 const at = () => timestamp({ withTimezone: true });
 const createdAt = () => at().notNull().defaultNow();
 const usd = () => numeric({ precision: 12, scale: 6, mode: "number" });
+/** Postgres counts NaN as bigger than any number, so only an upper limit keeps it out. */
+const notNaN = (column: AnyPgColumn) => sql`${column} between 0 and 1000`;
 const userId = () =>
   uuid()
     .notNull()
@@ -90,7 +93,6 @@ export const articles = pgTable(
     id: id(),
     /** The article's one true address, without tracking codes. */
     url: text().notNull().unique(),
-    sourceId: uuid().references(() => sources.id),
     title: text().notNull(),
     publishedAt: at().notNull(),
     text: text(),
@@ -100,7 +102,22 @@ export const articles = pgTable(
     embeddingModel: text(),
     createdAt: createdAt(),
   },
-  (t) => [index().on(t.publishedAt), index().on(t.sourceId)],
+  (t) => [index().on(t.publishedAt)],
+);
+
+/** Every source that carried an article. Feeds drop old entries, so this can't be rebuilt later. */
+export const articleSources = pgTable(
+  "article_sources",
+  {
+    articleId: uuid()
+      .notNull()
+      .references(() => articles.id),
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id),
+    seenAt: at().notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.articleId, t.sourceId] }), index().on(t.sourceId)],
 );
 
 export const stories = pgTable(
@@ -159,7 +176,8 @@ export const summaries = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    index().on(t.storyId),
+    // Also serves lookups by story, and lets a brief item prove its summary is about its story.
+    unique().on(t.storyId, t.id),
     check("summaries_read_worth", sql`${t.readWorth} between 0 and 100`),
   ],
 );
@@ -222,16 +240,28 @@ export const events = pgTable(
     reason: dislikeReason(),
     /** Only for read_time. */
     seconds: integer(),
-    /** Only for undo: the event it cancels. */
-    undoes: uuid()
-      .unique()
-      .references((): AnyPgColumn => events.id),
+    /** Only for undo: the event it cancels, which must be the same reader's. */
+    undoes: uuid().unique(),
     createdAt: createdAt(),
   },
   (t) => [
     index().on(t.userId, t.createdAt),
-    check("events_undo", sql`(${t.kind} = 'undo') = (${t.undoes} is not null)`),
-    check("events_seconds", sql`${t.seconds} >= 0`),
+    unique().on(t.id, t.userId),
+    foreignKey({ columns: [t.undoes, t.userId], foreignColumns: [t.id, t.userId] }),
+    // A wrong row could never be corrected, so it's refused.
+    check(
+      "events_undo",
+      sql`(${t.kind} = 'undo') = (${t.undoes} is not null) and ${t.undoes} is distinct from ${t.id}`,
+    ),
+    check(
+      "events_target",
+      sql`${t.kind} in ('undo', 'missed_this') or num_nonnulls(${t.storyId}, ${t.articleId}) > 0`,
+    ),
+    check(
+      "events_seconds",
+      sql`(${t.kind} = 'read_time') = (${t.seconds} is not null) and coalesce(${t.seconds}, 0) >= 0`,
+    ),
+    check("events_reason", sql`${t.reason} is null or ${t.kind} = 'less_like_this'`),
   ],
 );
 
@@ -247,23 +277,22 @@ export const briefs = pgTable(
     deliveredAt: at(),
     createdAt: createdAt(),
   },
-  (t) => [unique().on(t.userId, t.day)],
+  (t) => [unique().on(t.userId, t.day), unique().on(t.id, t.userId)],
 );
 
 export const briefItems = pgTable(
   "brief_items",
   {
     userId: userId(),
-    briefId: uuid()
-      .notNull()
-      .references(() => briefs.id, { onDelete: "cascade" }),
+    briefId: uuid().notNull(),
     storyId: uuid()
       .notNull()
       .references(() => stories.id),
-    summaryId: uuid().references(() => summaries.id),
+    summaryId: uuid(),
     position: smallint().notNull(),
     score: smallint().notNull(),
-    minutes: smallint().notNull(),
+    /** How long it takes to read. */
+    seconds: integer().notNull(),
     mustKnow: boolean().notNull().default(false),
     verdict: verdict().notNull(),
     /** The "Why this?" line. */
@@ -272,7 +301,17 @@ export const briefItems = pgTable(
   (t) => [
     primaryKey({ columns: [t.briefId, t.storyId] }),
     unique().on(t.briefId, t.position),
+    // The item belongs to the brief's own reader, and its summary is about its own story.
+    foreignKey({
+      columns: [t.briefId, t.userId],
+      foreignColumns: [briefs.id, briefs.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.storyId, t.summaryId],
+      foreignColumns: [summaries.storyId, summaries.id],
+    }),
     check("brief_items_score", sql`${t.score} between 0 and 100`),
+    check("brief_items_seconds", sql`${t.seconds} > 0`),
   ],
 );
 
@@ -291,7 +330,7 @@ export const settings = pgTable(
     check("settings_days", sql`${t.days} <@ '{1,2,3,4,5,6,7}'::smallint[]`),
     check("settings_minutes", sql`${t.minutes} > 0`),
     check("settings_alerts", sql`${t.alertsPerDay} between 0 and 2`),
-    check("settings_cap", sql`${t.monthlyCapUsd} >= 0`),
+    check("settings_cap", notNaN(t.monthlyCapUsd)),
   ],
 );
 
@@ -332,23 +371,27 @@ export const llmCalls = pgTable(
   (t) => [
     index().on(t.createdAt),
     index().on(t.jobRunId),
-    check("llm_calls_cost", sql`${t.costUsd} >= 0`),
+    check("llm_calls_cost", notNaN(t.costUsd)),
   ],
 );
 
-export const evalRuns = pgTable("eval_runs", {
-  id: id(),
-  /** What was scored, such as "grouping", and on which code and prompt. */
-  name: text().notNull(),
-  commit: text().notNull(),
-  promptVersion: text(),
-  model: text(),
-  score: numeric({ precision: 6, scale: 4, mode: "number" }).notNull(),
-  passMark: numeric({ precision: 6, scale: 4, mode: "number" }).notNull(),
-  passed: boolean().notNull(),
-  costUsd: usd().notNull().default(0),
-  createdAt: createdAt(),
-});
+export const evalRuns = pgTable(
+  "eval_runs",
+  {
+    id: id(),
+    /** What was scored, such as "grouping", and on which code and prompt. */
+    name: text().notNull(),
+    commit: text().notNull(),
+    promptVersion: text(),
+    model: text(),
+    score: numeric({ precision: 6, scale: 4, mode: "number" }).notNull(),
+    passMark: numeric({ precision: 6, scale: 4, mode: "number" }).notNull(),
+    passed: boolean().notNull(),
+    costUsd: usd().notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [check("eval_runs_cost", notNaN(t.costUsd))],
+);
 
 export const heartbeats = pgTable("heartbeats", {
   part: text().primaryKey(),
