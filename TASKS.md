@@ -7,7 +7,7 @@
 
 | Phase | Tasks | Done |
 |---|---|---|
-| 0 · Checks first | T01–T08 | 1 of 8 |
+| 0 · Checks first | T01–T08 | 2 of 8 |
 | 1 · Your core brief | T09–T24 | 0 of 16 |
 | 2 · Sharper judgment | T25–T31 | 0 of 7 |
 | 3 · Fun and depth | T32–T34 | 0 of 3 |
@@ -40,7 +40,7 @@
 - [x] **T01 · Set up the laptop** · you
   Install Node 24, pnpm, Postgres 18 and pgvector with Homebrew.
   Done when: each reports its version, a test database can store and search a vector, and the database refuses connections from other devices and without a password.
-- [ ] **T02 · Repo skeleton** · you · after T01
+- [x] **T02 · Repo skeleton** · you · after T01
   pnpm workspace, strict TypeScript, lint, unit tests, `CLAUDE.md`, spec template, on-edit hooks.
   Done when: `pnpm verify-fast` passes on a fresh clone and fails on a planted type error; the leak check runs in it; packages can't run install scripts unless listed.
 - [ ] **T03 · Database schema** · auto · after T02
@@ -59,7 +59,7 @@
   Replays the recorded days, scores them against the labels and prints one short report.
   Done when: a planted bad summary, a wrong verdict and a wrong grouping each make it fail.
 - [ ] **T08 · What merges by itself** · you · after T07
-  GitHub checks, the risk script, a fresh-eyes review step, approval for risky changes.
+  GitHub checks, the risk script, a fresh-eyes review step, approval for risky changes. Claude can't finish a task while `verify-fast` fails.
   Done when: a safe test change merges alone, one that edits a pass mark or the leak check waits for approval, and a pull request from anyone else never merges by itself.
 
 ## Phase 1 · Your core brief

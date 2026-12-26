@@ -32,7 +32,7 @@ Then list your own name, email addresses and anything else private in `~/.config
 | A pasted URL points at this laptop or home network | The fetcher refuses private addresses, checks every redirect, and limits size and time | T11 |
 | Another website or device calls the app | Listens on 127.0.0.1 only and rejects requests with the wrong Host or Origin | T19 |
 | Someone else reads the database | Postgres accepts connections from this laptop only, with a password; the disk is encrypted | Active |
-| A harmful package or action | Lockfile, no install scripts by default, a waiting period for new releases, actions pinned to exact versions, Dependabot alerts | T02 |
+| A harmful package or action | Lockfile, no install scripts by default, a waiting period for new releases, actions pinned to exact versions, Dependabot alerts | Active |
 | A stranger's pull request or issue | Never merged automatically, runs with no secrets, and Claude doesn't act on issues written by others | T08 |
 | "Copy details for Claude" or logs reveal too much | Codes, scores and versions only; tested against the same leak rules | T22 |
 | The phone version is open to the internet | Sign-in, HTTPS and a security review first | T36 |
