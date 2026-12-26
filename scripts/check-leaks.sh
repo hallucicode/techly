@@ -3,10 +3,13 @@
 #
 #   check-leaks.sh staged   what is about to be committed  (pre-commit hook)
 #   check-leaks.sh push     every commit about to be pushed (pre-push hook, refs on stdin)
+#   check-leaks.sh unpushed every commit here that GitHub doesn't have yet (verify-fast)
 #   check-leaks.sh all      every commit in this branch's history (GitHub check)
 #
 # It prints where a problem is and which rule matched, never the value itself,
 # because GitHub's logs for this repo are public.
+#
+# If git or grep fails, the check fails. It must never pass because it couldn't look.
 #
 # Personal words (your name, email, employer) live outside the repo, one per line, in
 # ~/.config/techly/private-terms. Listing them here would publish them.
@@ -23,11 +26,12 @@ trap 'rm -rf "$tmp"' EXIT
 g() { git -c core.quotePath=false -c color.ui=false "$@"; }
 
 # Split a diff into two files with matching line numbers: where a line is, and its text.
-# --text makes git show files it would otherwise skip as binary.
+# --text makes git show files it would otherwise skip as binary. Empty bytes are dropped,
+# because awk stops at them, and because that turns UTF-16 text into something readable.
 added_lines() {
-  awk -v prefix="$1" -v where="$tmp/where" -v text="$tmp/text" '
+  tr -d '\000' | awk -v prefix="$1" -v where="$tmp/where" -v text="$tmp/text" '
     /^diff --git / { hunk = 0; next }
-    !hunk && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
+    !hunk && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); sub(/\t$/, "", file); next }
     /^@@ / { hunk = 1; split($3, a, ","); line = substr(a[1], 2) + 0; next }
     hunk && /^\+/ { print prefix file ":" line >> where; print substr($0, 2) >> text; line++ }
   '
@@ -39,13 +43,40 @@ add_text() { # where, text on stdin
   done
 }
 
+# File names on stdin, each ended by an empty byte so odd names stay whole.
+add_files() { # commit to show, where git finds the file
+  local f size
+  while IFS= read -r -d '' f; do
+    size="$(git cat-file -s "$2:$f" 2>/dev/null || echo 0)" # a submodule has no size
+    printf '%s\t%s\n' "$size" "$1${f//[$'\t\n']/?}" >> "$tmp/files"
+  done
+}
+
 scan_commit() {
   local c="$1" short; short="$(git rev-parse --short "$c")"
-  g diff-tree -p -U0 --root -m --no-commit-id --no-ext-diff --no-textconv --text "$c" | added_lines "$short "
-  g diff-tree -r --root -m --no-commit-id --name-only --diff-filter=ACMR "$c" |
-    while IFS= read -r f; do printf '%s\t%s\t%s\n' "$short " "$c:$f" "$f"; done >> "$tmp/files"
+  g diff-tree -p -U0 --root -m --no-commit-id --no-color --no-ext-diff --no-textconv --text "$c" | added_lines "$short "
+  g diff-tree -r --root -m --no-commit-id --name-only -z --diff-filter=ACMR "$c" | add_files "$short " "$c"
   git log -1 --format='%an%n%cn%n%B' "$c" | add_text "$short commit message or author"
   git log -1 --format='%ae%n%ce' "$c" | check_identity "$short commit author"
+}
+
+# rev-list runs on its own line: inside "for", a failure would look like "no commits".
+scan_commits() { # which commits
+  local commits c; commits="$(git rev-list "$@")"
+  for c in $commits; do scan_commit "$c"; done
+}
+
+scan_tag() { # an annotated tag carries its own message and author
+  local object="$1" tag
+  while [ "$(git cat-file -t "$object")" = tag ]; do
+    tag="$(git cat-file tag "$object")"
+    printf '%s\n' "$tag" | add_text "tag message or author"
+    object="$(head -n 1 <<< "$tag" | cut -d' ' -f2)"
+  done
+  # A tag can point straight at a file, which no commit scan would reach.
+  if [ "$(git cat-file -t "$object")" != commit ]; then
+    echo "check-leaks: only commits can be pushed, not a tag on a file" >&2; exit 2
+  fi
 }
 
 check_identity() {
@@ -59,9 +90,8 @@ check_identity() {
 
 case "$mode" in
   staged)
-    g diff --cached -U0 --no-ext-diff --no-textconv --text | added_lines ""
-    g diff --cached --name-only --diff-filter=ACMR |
-      while IFS= read -r f; do printf '%s\t%s\t%s\n' "" ":$f" "$f"; done >> "$tmp/files"
+    g diff --cached -U0 --no-color --no-ext-diff --no-textconv --text | added_lines ""
+    g diff --cached --name-only -z --diff-filter=ACMR | add_files "" ""
     { git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } | sed -E 's/.*<(.*)>.*/\1/' |
       check_identity "git identity"
     ;;
@@ -69,16 +99,18 @@ case "$mode" in
     while read -r _ local_sha remote_ref _; do
       case "$local_sha" in *[!0]*) ;; *) continue ;; esac # deleting a branch sends nothing
       printf '%s\n' "$remote_ref" | add_text "branch name"
-      for c in $(git rev-list "$local_sha" --not --remotes); do scan_commit "$c"; done
+      scan_tag "$local_sha"
+      scan_commits "$local_sha" --not --remotes
     done
     ;;
+  unpushed) scan_commits HEAD --not --remotes ;;
   all)
     if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
       echo "check-leaks: the full history is needed, but this clone is shallow" >&2; exit 2
     fi
-    for c in $(git rev-list HEAD); do scan_commit "$c"; done
+    scan_commits HEAD
     ;;
-  *) echo "usage: $0 staged|push|all" >&2; exit 2 ;;
+  *) echo "usage: $0 staged|push|unpushed|all" >&2; exit 2 ;;
 esac
 
 report() { # line numbers on stdin, rule name
@@ -87,7 +119,14 @@ report() { # line numbers on stdin, rule name
   done
 }
 
+searched() { # succeeds on a match, fails on none, stops everything if grep itself broke
+  local code=0; grep "$@" || code=$?
+  if [ "$code" -gt 1 ]; then echo "check-leaks: a search failed" >&2; exit 2; fi
+  return "$code"
+}
+
 rule() { # name, pattern, allowed matches, extra grep flag
+  searched -aqE ${4:-} -e "$2" "$tmp/text" || return 0
   { grep -anoE ${4:-} -e "$2" "$tmp/text" || true; } |
     { if [ -n "${3:-}" ]; then grep -avE -e "$3" || true; else cat; fi; } |
     cut -d: -f1 | sort -un | report "$1"
@@ -111,29 +150,30 @@ rule "email address"      '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A
   '(@users\.noreply\.github\.com|:noreply@(github|anthropic)\.com|:git@github\.com|@([A-Za-z0-9-]+\.)*example\.(com|org|net)|\.(test|invalid|png|jpg|svg|webp)|@[0-9]+\.[0-9]+\.[0-9A-Za-z.+-]+)$'
 rule "home folder path"   '/(Users|home)/[A-Za-z0-9._-]+' '/(Users|home)/(you|me|name|user|runner|node|Shared)$'
 
-if [ -s "$terms" ]; then
-  grep -vE '^[[:space:]]*(#|$)' "$terms" > "$tmp/terms" || true
-  if [ -s "$tmp/terms" ]; then
-    { grep -anoiF -f "$tmp/terms" "$tmp/text" || true; } | cut -d: -f1 | sort -un | report "personal word from your private list"
-    { cut -f3 "$tmp/files" | grep -aiF -f "$tmp/terms" || true; } | while IFS= read -r _; do
-      printf '%s\t%s\n' "a file name" "personal word from your private list" >> "$tmp/found"; done
-  fi
+if [ -e "$terms" ]; then
+  # Reading it fails loudly if it's there but can't be opened.
+  tr -d '\r' < "$terms" > "$tmp/all-terms"
+  grep -vE '^[[:space:]]*(#|$)' "$tmp/all-terms" > "$tmp/terms" || true
+fi
+if [ -s "$tmp/terms" ]; then
+  { grep -anoiF -f "$tmp/terms" "$tmp/text" || true; } | cut -d: -f1 | sort -un | report "personal word from your private list"
+  { cut -f2 "$tmp/files" | grep -aiF -f "$tmp/terms" || true; } | while IFS= read -r _; do
+    printf '%s\t%s\n' "a file name" "personal word from your private list" >> "$tmp/found"; done
 elif [ -z "${CI:-}" ]; then
-  echo "check-leaks: warning: $terms is missing, so names can't be checked" >&2
+  echo "check-leaks: warning: $terms is missing or empty, so names can't be checked" >&2
 fi
 
-while IFS="$(printf '\t')" read -r short object file; do
-  [ -n "$file" ] || { file="$object"; object="$short"; short=""; }
+while IFS="$(printf '\t')" read -r size shown; do
+  file="$shown"; [ "$mode" = staged ] || file="${shown#* }" # after the commit it's in
   case "$file" in
     .env.example | */.env.example) ;;
     .env | .env.* | */.env | */.env.* | *.pem | *.key | *.p12 | *.pfx | *.keychain* | *id_rsa* | *id_ed25519* | \
     *credentials*.json | *.sqlite | *.sqlite3 | *.db | *.dump | *.sql.gz | *.log | *.har | \
     *settings.local.json | private/* | */private/* | backups/* | */backups/*)
-      printf '%s%s\t%s\n' "$short" "$file" "this kind of file must stay on the laptop" >> "$tmp/found" ;;
+      printf '%s\t%s\n' "$shown" "this kind of file must stay on the laptop" >> "$tmp/found" ;;
   esac
-  size="$(git cat-file -s "$object" 2>/dev/null || echo 0)"
   if [ "$size" -gt "$max_bytes" ]; then
-    printf '%s%s\t%s\n' "$short" "$file" "over 1 MB, could be saved articles or a data dump" >> "$tmp/found"
+    printf '%s\t%s\n' "$shown" "over 1 MB, could be saved articles or a data dump" >> "$tmp/found"
   fi
 done < "$tmp/files"
 

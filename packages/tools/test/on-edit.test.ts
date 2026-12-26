@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
-import { editedFile } from "../src/on-edit.ts";
+import { affectsTypes, editedFile } from "../src/on-edit.ts";
 
 const repo = mkdtempSync(join(tmpdir(), "techly-edit-"));
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
@@ -25,8 +25,16 @@ test("other files are left alone", () => {
   expect(editedFile(input(import.meta.filename), repo)).toBeUndefined();
 });
 
-test("unexpected input is ignored, not a crash", () => {
+test("input it can't read is a problem, not a pass", () => {
   for (const bad of ["", "not json", "null", "{}", input(42)]) {
-    expect(editedFile(bad, repo)).toBeUndefined();
+    expect(() => editedFile(bad, repo)).toThrow();
   }
+});
+
+test("settings and other code files are checked too", () => {
+  for (const name of ["a.mts", "a.js", "a.jsonc", "tsconfig.json"]) {
+    expect(editedFile(input(make(name)), repo)).toBe(name);
+  }
+  expect(["a.ts", "a.mts", "tsconfig.json"].map(affectsTypes)).toEqual([true, true, true]);
+  expect(["a.js", "package.json"].map(affectsTypes)).toEqual([false, false]);
 });

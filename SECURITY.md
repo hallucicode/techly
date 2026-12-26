@@ -4,11 +4,11 @@ This repo is public. Keys, personal data and saved articles never go in it.
 
 ## Set up on a new clone
 
-```bash
-git config core.hooksPath .githooks
-```
+1. Run `pnpm install --frozen-lockfile`. It also turns on the hooks that check every commit and push.
+2. Set `git config user.email` to your GitHub noreply address. Commits with any other address are refused.
+3. List your own name, email addresses and anything else private in `~/.config/techly/private-terms`, one per line. That file stays outside the repo. For words that aren't in the English alphabet, add each spelling in capitals and small letters.
 
-Then list your own name, email addresses and anything else private in `~/.config/techly/private-terms`, one per line. That file stays outside the repo.
+Never check out a stranger's branch or pull request on this laptop. The hooks are part of the repo, so their version would run straight away. Read it on GitHub instead.
 
 ## If a key leaks
 
