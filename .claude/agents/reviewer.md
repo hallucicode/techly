@@ -24,8 +24,10 @@ Don't run anything that could ask the owner for approval, such as installing pac
 
 Confirm each finding by reproducing it, or by quoting the line and naming the exact input that goes wrong. Leave out anything you can't support, style preferences and praise.
 
-Start your report with this line, using the full id of the last commit you read, from `git rev-parse`:
+Start your report with this line. Get the full id with `git rev-parse <the branch you were given>`, because the folder you're in may have another branch checked out:
 
     Reviewed commit <id>
+
+That line is what counts as a finished review. If you couldn't read the whole change, start with "Not finished" and say why instead.
 
 Then report the most serious first. For each: must fix, should fix or minor; the file and line; what goes wrong; how you confirmed it; and the smallest fix. End with what you checked and found sound, and what you couldn't check. If nothing is serious, say so.

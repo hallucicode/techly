@@ -44,20 +44,39 @@ function save(file: string, content: string) {
   writeFileSync(file, `${content}\n`);
 }
 
-/** Runs when the reviewer subagent finishes. Its report names the commit it read. */
+/** The last message a subagent sent with a tool. Anything it was told or read is left out. */
+function lastMessageSent(transcript: string) {
+  let last = "";
+  for (const line of transcript.split("\n")) {
+    if (!line.trim()) continue;
+    const { type, message } = JSON.parse(line);
+    if (type !== "assistant" || !Array.isArray(message?.content)) continue;
+    for (const { type: kind, input } of message.content) {
+      if (kind === "tool_use" && typeof input?.message === "string") last = input.message;
+    }
+  }
+  return last;
+}
+
+/**
+ * Runs when the reviewer subagent finishes. Only a report that starts by naming its commit
+ * counts: the same words further down, or in what the reviewer read, prove nothing.
+ */
 export async function subagentFinished(input: string, cwd: string) {
   const { agent_type, agent_id, last_assistant_message, agent_transcript_path } = JSON.parse(input);
   if (agent_type !== "reviewer") return "Not a review";
-  // The report is sometimes sent as a message, which only the transcript shows.
-  const transcript = existsSync(agent_transcript_path ?? "")
-    ? readFileSync(agent_transcript_path, "utf8")
+  const sent = existsSync(agent_transcript_path ?? "")
+    ? lastMessageSent(readFileSync(agent_transcript_path, "utf8"))
     : "";
-  const said = `${last_assistant_message ?? ""}\n${transcript}`;
-  const commits = new Set([...said.matchAll(/Reviewed commit ([0-9a-f]{40})\b/g)].map((m) => m[1]));
-  for (const commit of commits) {
-    if (commit) save(await recordOf(commit, cwd, "read"), `subagent ${agent_id}`);
+  // The report is either the closing message or one it sent just before that.
+  for (const report of [last_assistant_message ?? "", sent]) {
+    const id = /^[\s*`#]*Reviewed commit[\s*`:]+([0-9a-f]{7,40})\b/i.exec(report)?.[1];
+    if (!id) continue;
+    const commit = await must("git", ["rev-parse", "--verify", `${id}^{commit}`], cwd);
+    save(await recordOf(commit, cwd, "read"), `subagent ${agent_id}`);
+    return `Reviewed: ${commit}`;
   }
-  return `Reviewed: ${[...commits].join(", ") || "no commit named"}`;
+  throw new Error("The report doesn't start with \"Reviewed commit <id>\", so it doesn't count.");
 }
 
 export async function reviewed(args: string[], cwd: string) {
@@ -66,7 +85,9 @@ export async function reviewed(args: string[], cwd: string) {
   const commit = await currentCommit(cwd);
   if (!existsSync(await recordOf(commit, cwd, "read"))) {
     const short = commit.slice(0, 7);
-    throw new Error(`No reviewer subagent has finished reading commit ${short}. Start one first.`);
+    throw new Error(
+      `Nothing shows that a reviewer subagent read commit ${short}. Either none has, its report didn't start with "Reviewed commit <id>" for this commit, or the hook that notes it failed.`,
+    );
   }
   save(await recordOf(commit, cwd), found);
   return `Recorded the review of ${commit.slice(0, 7)}`;

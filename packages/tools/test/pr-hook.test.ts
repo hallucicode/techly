@@ -21,6 +21,16 @@ test.each([
   "gh pr create --body \"$(cat <<'EOF'\nhello\nEOF\n)\"",
   "cat <<'EOF' > body.md\nhello\nEOF\ngh pr create --body-file body.md",
   "timeout 60 gh pr merge 4 --auto",
+  'git commit -m "$(cat <<\'EOF\'\nhello\nEOF\n)" && git push && gh pr create --title "x" --body "y"',
+  'cd "$(git rev-parse --show-toplevel)" && gh pr create --title "x" --body "y"',
+  'GH_TOKEN="$(gh auth token)" gh pr create --title "x"',
+  'git commit -m "Don\'t crash" && git push && gh pr create --title "Don\'t crash"',
+  "echo \"it's ready\" && gh pr merge 4 --merge && echo 'done'",
+  "# don't forget the body\ngh pr create --title 'x' --body 'y'",
+  "git commit -m $'don\\'t' && gh pr create --title 'x'",
+  "x=$((1 << 2))\ngh pr create",
+  "(cd /x; gh pr create)",
+  "url=`gh pr create`",
 ])("%s is stopped", (command) => {
   expect(usesGhDirectly(command)).toBe(true);
 });
@@ -37,6 +47,14 @@ test.each([
   "git commit -m \"$(cat <<'EOF'\ngh pr merge\nEOF\n)\"",
   "cat > notes.md <<EOF\n| gh pr merge | merges |\nEOF",
   'grep -rn "a\\|gh pr create" .',
+  "gh pr list --label new",
+  "gh pr list --search create",
+  "gh pr view new",
+  "gh pr create --help",
+  'git commit -m "Stop gh pr create on $(date +%F)"',
+  "echo ok # gh pr create",
+  "cat <<-EOF\n\tgh pr create\n\tEOF",
+  "pnpm pr:open --title x --body \"$(cat <<'EOF'\nIt's instead of:\ngh pr create\nEOF\n)\"",
 ])("%s is left alone", (command) => {
   expect(usesGhDirectly(command)).toBe(false);
 });

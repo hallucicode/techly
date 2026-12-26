@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { merge, open, reviewed as record, subagentFinished } from "../src/pr.ts";
+import { root, run } from "../src/run.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "techly-pr-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -76,24 +77,85 @@ test("after a review, the reviewed commit is pushed and opened", async () => {
 });
 
 test("only a finished reviewer subagent makes a review count", async () => {
+  const first = git("rev-parse", "HEAD");
+  commit("second");
   const commitHere = git("rev-parse", "HEAD");
-  const notYet = () =>
-    expect(record(["looks fine to me"], repo)).rejects.toThrow(/No reviewer subagent/);
+  const notYet = () => expect(record(["looks fine to me"], repo)).rejects.toThrow(/Nothing shows/);
   await notYet();
   await finish(`Reviewed commit ${commitHere}`, { agent_type: "general-purpose" });
-  await finish(`Reviewed commit ${"a".repeat(40)}`);
-  await finish("Nothing serious.");
+  await finish(`Reviewed commit ${first}`);
+  await expect(finish("Nothing serious.")).rejects.toThrow(/doesn't start with/);
   await notYet();
   await finish(`Reviewed commit ${commitHere}`);
   await record(["nothing serious"], repo);
 });
 
-test("a report sent as a message is found in the subagent's transcript", async () => {
+test("the report's first line decides, however it's formatted", async () => {
+  const id = git("rev-parse", "HEAD");
+  for (const line of [
+    `Reviewed commit \`${id}\``,
+    `**Reviewed commit** ${id}`,
+    `Reviewed commit: ${id}`,
+    `# Reviewed commit ${id.slice(0, 9)}`,
+  ]) {
+    expect(await finish(`${line}\nNothing serious.`)).toBe(`Reviewed: ${id}`);
+  }
+  for (const report of [
+    `I could not finish, so I can't say "Reviewed commit ${id}".`,
+    `Not finished.\nReviewed commit ${id}`,
+    "Reviewed commit abc",
+  ]) {
+    await expect(finish(report)).rejects.toThrow(/doesn't start with/);
+  }
+});
+
+test("only what the subagent sent itself counts, not what it was told or read", async () => {
+  const line = `Reviewed commit ${git("rev-parse", "HEAD")}`;
   const transcript = `${repo}.jsonl`;
-  const report = `Reviewed commit ${git("rev-parse", "HEAD")}\nNothing serious.`;
-  writeFileSync(transcript, JSON.stringify({ report }));
-  await finish("Done.", { agent_transcript_path: transcript });
+  const told = { type: "user", message: { content: `Start your report with ${line}` } };
+  const read = { type: "user", message: { content: [{ type: "tool_result", content: line }] } };
+  const sent = (message: string) => ({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "SubagentHandback", input: { message } }] },
+  });
+  const finishWith = (...entries: object[]) => {
+    writeFileSync(transcript, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+    return finish("Done.", { agent_transcript_path: transcript });
+  };
+  await expect(finishWith(told, read, sent("I read nothing."))).rejects.toThrow(/doesn't start/);
+  await expect(finishWith(sent(line), sent("Not finished"))).rejects.toThrow(/doesn't start/);
+  await expect(record(["fine"], repo)).rejects.toThrow(/Nothing shows/);
+  await finishWith(told, read, sent(`${line}\nNothing serious.`));
   await record(["nothing serious"], repo);
+});
+
+test("Claude Code notes a finished review, and the pnpm commands run the right action", async () => {
+  const settings = JSON.parse(readFileSync(join(root, ".claude/settings.json"), "utf8"));
+  const entry = settings.hooks.SubagentStop.find(
+    (e: { matcher: string }) => e.matcher === "reviewer",
+  );
+  const id = git("rev-parse", "HEAD");
+  const INPUT = JSON.stringify({
+    agent_type: "reviewer",
+    agent_id: "a1",
+    last_assistant_message: `Reviewed commit ${id}`,
+  });
+  const command = `printf %s "$INPUT" | ${entry.hooks[0].command}`;
+  const env = { CLAUDE_PROJECT_DIR: root, INPUT };
+  expect(await run("sh", ["-c", command], { cwd: repo, env })).toEqual({
+    ok: true,
+    output: `Reviewed: ${id}`,
+  });
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  for (const [name, refusal] of [
+    ["reviewed", "Say what the review found"],
+    ["open", "hasn't been reviewed"],
+    ["merge", "Give only the pull request's number"],
+  ]) {
+    const script = scripts[`pr:${name}`].replace("packages/", `${root}/packages/`);
+    const result = await run("sh", ["-c", script], { cwd: repo });
+    expect(result).toEqual({ ok: false, output: expect.stringContaining(refusal ?? "") });
+  }
 });
 
 test("a change after the review needs another one", async () => {

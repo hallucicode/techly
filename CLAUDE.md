@@ -23,14 +23,14 @@ Never make a check pass by weakening it: don't delete or skip a test, loosen a r
 
 Before a pull request is opened, a separate Claude reads it. This applies to every pull request. The review always runs in a subagent, never in the main conversation: whoever wrote the change can't be its reviewer.
 
-1. Commit, then start the `reviewer` subagent. Give it the branch and the spec, and nothing about how you built it.
+1. Commit, then start the `reviewer` subagent. Give it the branch and the spec, and nothing about how you built it. Don't write out the first line of its report for it.
 2. Check each finding yourself. Fix the real ones, with a test where one was missing.
 3. After a fix, commit and have a reviewer subagent read the new changes.
 4. Run `pnpm pr:reviewed "what it found and what you did"`. It records the review of that exact commit.
 5. Run `pnpm pr:open --title "…" --body "…"`. In the text, say what the review found and anything you chose not to fix, and why.
 6. When the owner says to merge, run `pnpm pr:merge <number>`.
 
-A review can be recorded only after a reviewer subagent has finished reading that commit, and the other two commands refuse a commit with no recorded review. Use only these: a hook stops `gh pr create` and `gh pr merge`, and going around it with `gh api` or an app button skips the check. Never record a review that didn't happen.
+A review can be recorded only after a reviewer subagent's report starts by naming that commit, and the other two commands refuse a commit with no recorded review. Use only these. A hook catches the usual ways of writing `gh pr create` and `gh pr merge`, but `gh api` or an app button would skip the check. Never record a review that didn't happen.
 
 ## Commands
 
