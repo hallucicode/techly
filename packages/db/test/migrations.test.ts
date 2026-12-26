@@ -37,12 +37,15 @@ test("running again changes nothing", async () => {
   expect(after).toEqual(before);
 });
 
-/** The order of columns and statements doesn't matter, only what they say. */
+/** The order of columns and statements doesn't matter. The order of a type's values does. */
 const inAnyOrder = (sql: string) =>
   sql
     .split(/;\n/)
-    .map((statement) => statement.split("\n").map((line) => line.replace(/,$/, "")))
-    .map((lines) => lines.sort().join("\n").trim())
+    .map((statement) => {
+      if (statement.includes("CREATE TYPE")) return statement.trim();
+      const lines = statement.split("\n").map((line) => line.replace(/,$/, ""));
+      return lines.sort().join("\n").trim();
+    })
     .sort();
 
 test("the migrations build exactly the tables in the schema", async () => {

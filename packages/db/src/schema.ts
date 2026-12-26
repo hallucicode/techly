@@ -255,7 +255,7 @@ export const events = pgTable(
     ),
     check(
       "events_target",
-      sql`${t.kind} in ('undo', 'missed_this') or num_nonnulls(${t.storyId}, ${t.articleId}) > 0`,
+      sql`${t.kind} = 'undo' or num_nonnulls(${t.storyId}, ${t.articleId}) > 0`,
     ),
     check(
       "events_seconds",

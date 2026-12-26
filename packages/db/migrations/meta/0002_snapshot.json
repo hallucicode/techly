@@ -1,6 +1,6 @@
 {
-  "id": "c19dd3ec-5eda-44c0-950f-af1d848bb420",
-  "prevId": "67b0394e-934c-44df-b81c-b6835e3d54df",
+  "id": "c08695c1-6ffe-42a3-80d2-a733f1ea6c6c",
+  "prevId": "36c78b0c-86f3-41b7-ad76-76d005dfac40",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -619,7 +619,7 @@
         },
         "events_target": {
           "name": "events_target",
-          "value": "\"events\".\"kind\" in ('undo', 'missed_this') or num_nonnulls(\"events\".\"story_id\", \"events\".\"article_id\") > 0"
+          "value": "\"events\".\"kind\" = 'undo' or num_nonnulls(\"events\".\"story_id\", \"events\".\"article_id\") > 0"
         },
         "events_seconds": {
           "name": "events_seconds",

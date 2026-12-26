@@ -82,6 +82,7 @@ test("an event that makes no sense is refused, because it could never be correct
   const add = (event: Omit<typeof schema.events.$inferInsert, "userId">) =>
     refusal(db.insert(schema.events).values({ userId, ...event }));
   expect(await add({ kind: "like" })).toMatch(/events_target/);
+  expect(await add({ kind: "missed_this" })).toMatch(/events_target/);
   expect(await add({ kind: "read_time", storyId })).toMatch(/events_seconds/);
   expect(await add({ kind: "read_time", storyId, seconds: -1 })).toMatch(/events_seconds/);
   expect(await add({ kind: "like", storyId, seconds: 5 })).toMatch(/events_seconds/);
@@ -89,7 +90,6 @@ test("an event that makes no sense is refused, because it could never be correct
   const allowed = "it was allowed";
   expect(await add({ kind: "read_time", storyId, seconds: 5 })).toBe(allowed);
   expect(await add({ kind: "less_like_this", storyId, reason: "topic" })).toBe(allowed);
-  expect(await add({ kind: "missed_this" })).toBe(allowed);
 });
 
 test("an article remembers every source that carried it", async () => {

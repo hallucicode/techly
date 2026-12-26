@@ -1,7 +1,6 @@
 // A throwaway Postgres for tests: its own server in a temporary folder, deleted afterwards.
 // It has no network address, so it needs no password, and it never touches the real database.
 import { type ChildProcess, spawn } from "node:child_process";
-import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +10,16 @@ import { run } from "../../tools/src/run.ts";
 // macOS Postgres refuses to start without a locale.
 const env = { LC_ALL: "C" };
 const user = "techly_test";
+
+// Runs the server until this pipe closes, which happens however the tests end, even if they're
+// killed. Then it stops the server and deletes the folder. Signals can't be relied on: Vitest
+// kills its workers without letting them clean up.
+const guard = `trap '' INT TERM HUP
+dir=$1; shift
+postgres "$@" &
+read -r _
+kill -QUIT $!; wait $!
+rm -rf "$dir"`;
 
 export type TestPostgres = {
   /** Creates an empty database and connects to it. */
@@ -31,34 +40,25 @@ export async function startPostgres(): Promise<TestPostgres> {
     if (!result.ok) throw new Error(`${command} failed:\n${result.output}`);
     return result.output;
   };
-  // If the tests are interrupted, the server and its folder go with them.
-  const kill = () => {
-    server?.kill("SIGQUIT");
-    rmSync(dir, { recursive: true, force: true });
-  };
-  const interrupted = () => process.exit(1);
 
   async function stop() {
     await Promise.all(pools.map((pool) => pool.end()));
     if (server && server.exitCode === null && server.signalCode === null) {
       const closed = new Promise((resolve) => server?.once("close", resolve));
-      server.kill("SIGINT");
+      server.stdin?.end();
       await closed;
     }
-    process.off("exit", kill);
-    process.off("SIGTERM", interrupted);
     await rm(dir, { recursive: true, force: true });
   }
 
   try {
     await must("initdb", ["-D", data, "-U", user, "-A", "trust", "-E", "UTF8", "--no-sync"]);
     const settings = ["listen_addresses=", `unix_socket_directories=${dir}`, "fsync=off"];
-    server = spawn("postgres", ["-D", data, ...settings.flatMap((s) => ["-c", s])], {
+    const args = ["-D", data, ...settings.flatMap((setting) => ["-c", setting])];
+    server = spawn("sh", ["-c", guard, "sh", dir, ...args], {
       env: { ...process.env, ...env },
-      stdio: "ignore",
+      stdio: ["pipe", "ignore", "ignore"],
     });
-    process.on("exit", kill);
-    process.on("SIGTERM", interrupted);
     server.on("error", () => {});
     await waitUntilReady(dir);
   } catch (error) {

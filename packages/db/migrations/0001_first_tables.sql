@@ -82,7 +82,7 @@ CREATE TABLE "events" (
 	CONSTRAINT "events_undoes_unique" UNIQUE("undoes"),
 	CONSTRAINT "events_id_userId_unique" UNIQUE("id","user_id"),
 	CONSTRAINT "events_undo" CHECK (("events"."kind" = 'undo') = ("events"."undoes" is not null) and "events"."undoes" is distinct from "events"."id"),
-	CONSTRAINT "events_target" CHECK ("events"."kind" in ('undo', 'missed_this') or num_nonnulls("events"."story_id", "events"."article_id") > 0),
+	CONSTRAINT "events_target" CHECK ("events"."kind" = 'undo' or num_nonnulls("events"."story_id", "events"."article_id") > 0),
 	CONSTRAINT "events_seconds" CHECK (("events"."kind" = 'read_time') = ("events"."seconds" is not null) and coalesce("events"."seconds", 0) >= 0),
 	CONSTRAINT "events_reason" CHECK ("events"."reason" is null or "events"."kind" = 'less_like_this')
 );
