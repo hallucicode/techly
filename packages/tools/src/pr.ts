@@ -44,12 +44,20 @@ function save(file: string, content: string) {
   writeFileSync(file, `${content}\n`);
 }
 
+/** One line of a transcript. The last one can be cut off if it's still being saved. */
+function entryIn(line: string) {
+  try {
+    return JSON.parse(line) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /** The last message a subagent sent with a tool. Anything it was told or read is left out. */
 function lastMessageSent(transcript: string) {
   let last = "";
   for (const line of transcript.split("\n")) {
-    if (!line.trim()) continue;
-    const { type, message } = JSON.parse(line);
+    const { type, message } = entryIn(line);
     if (type !== "assistant" || !Array.isArray(message?.content)) continue;
     for (const { type: kind, input } of message.content) {
       if (kind === "tool_use" && typeof input?.message === "string") last = input.message;

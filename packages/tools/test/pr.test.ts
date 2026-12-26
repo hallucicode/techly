@@ -129,6 +129,22 @@ test("only what the subagent sent itself counts, not what it was told or read", 
   await record(["nothing serious"], repo);
 });
 
+test("a transcript that's still being saved doesn't lose a finished review", async () => {
+  const id = git("rev-parse", "HEAD");
+  const message = `Reviewed commit ${id}`;
+  const sent = {
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "SubagentHandback", input: { message } }] },
+  };
+  const transcript = `${repo}.jsonl`;
+  const change = { agent_transcript_path: transcript };
+  writeFileSync(transcript, `null\n\n${JSON.stringify(sent)}\n{"type":"assist`);
+  expect(await finish("Done.", change)).toBe(`Reviewed: ${id}`);
+  writeFileSync(transcript, '{"type":"assist');
+  expect(await finish(message, change)).toBe(`Reviewed: ${id}`);
+  await expect(finish("Done.", change)).rejects.toThrow(/doesn't start with/);
+});
+
 test("Claude Code notes a finished review, and the pnpm commands run the right action", async () => {
   const settings = JSON.parse(readFileSync(join(root, ".claude/settings.json"), "utf8"));
   const entry = settings.hooks.SubagentStop.find(
