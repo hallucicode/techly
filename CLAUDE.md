@@ -21,15 +21,16 @@ Never make a check pass by weakening it: don't delete or skip a test, loosen a r
 
 ## Review
 
-Before a pull request is opened, a separate Claude reads it. This applies to every pull request.
+Before a pull request is opened, a separate Claude reads it. This applies to every pull request. The review always runs in a subagent, never in the main conversation: whoever wrote the change can't be its reviewer.
 
-1. Commit, then start the `reviewer` agent. Give it the branch and the spec, and nothing about how you built it.
+1. Commit, then start the `reviewer` subagent. Give it the branch and the spec, and nothing about how you built it.
 2. Check each finding yourself. Fix the real ones, with a test where one was missing.
-3. After a fix, have the same reviewer read the new changes.
-4. Run `pnpm reviewed "what it found and what you did"`. It records the review of that exact commit.
-5. In the pull request, say what the review found and anything you chose not to fix, and why.
+3. After a fix, commit and have a reviewer subagent read the new changes.
+4. Run `pnpm pr:reviewed "what it found and what you did"`. It records the review of that exact commit.
+5. Run `pnpm pr:open --title "…" --body "…"`. In the text, say what the review found and anything you chose not to fix, and why.
+6. When the owner says to merge, run `pnpm pr:merge <number>`.
 
-A hook refuses to open or merge a pull request whose latest commit has no recorded review. Never record a review that didn't happen.
+A review can be recorded only after a reviewer subagent has finished reading that commit, and the other two commands refuse a commit with no recorded review. Use only these: a hook stops `gh pr create` and `gh pr merge`, and going around it with `gh api` or an app button skips the check. Never record a review that didn't happen.
 
 ## Commands
 
@@ -39,7 +40,8 @@ A hook refuses to open or merge a pull request whose latest commit has no record
 | `pnpm verify-fast`               | Types, lint and format, unit tests and the leak check. Offline, takes seconds |
 | `pnpm test`                      | Unit tests only                                                               |
 | `pnpm test:checks`               | Proves the checks catch planted mistakes. Run it after changing a check       |
-| `pnpm reviewed "result"`         | Records that the current commit was reviewed                                  |
+| `pnpm pr:reviewed "result"`      | Records that the current commit was reviewed                                  |
+| `pnpm pr:open`, `pnpm pr:merge`  | Opens or merges a reviewed pull request                                       |
 | `pnpm fix`                       | Fixes formatting and simple lint problems                                     |
 
 After every edit, a hook checks the file's format and lint, all types, and the related tests. If it reports a problem, fix that before going on.
