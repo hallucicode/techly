@@ -7,7 +7,7 @@
 
 | Phase | Tasks | Done |
 |---|---|---|
-| 0 · Checks first | T01–T08 | 2 of 8 |
+| 0 · Checks first | T01–T08 | 3 of 8 |
 | 1 · Your core brief | T09–T24 | 0 of 16 |
 | 2 · Sharper judgment | T25–T31 | 0 of 7 |
 | 3 · Fun and depth | T32–T34 | 0 of 3 |
@@ -43,7 +43,7 @@
 - [x] **T02 · Repo skeleton** · you · after T01
   pnpm workspace, strict TypeScript, lint, unit tests, `CLAUDE.md`, spec template, on-edit hooks.
   Done when: `pnpm verify-fast` passes on a fresh clone and fails on a planted type error; the leak check runs in it; packages can't run install scripts unless listed.
-- [ ] **T03 · Database schema** · auto · after T02
+- [x] **T03 · Database schema** · auto · after T02
   Drizzle schema and migrations for all core tables, each personal table with a user id.
   Done when: migrations run on an empty database and again with no changes.
 - [ ] **T04 · Claude gateway with a spending cap** · you · after T03

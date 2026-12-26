@@ -36,6 +36,12 @@ After every edit, a hook checks the file's format and lint, all types, and the r
 - Apps go in `apps/`, shared code in `packages/`. A package is created by the first task that needs it.
 - Unit tests go in the package's `test/` folder and never use the internet.
 
+## Database
+
+- Tables are defined in `packages/db/src/schema.ts`. After changing them, run `pnpm --filter @techly/db generate --name what_changed`, then `pnpm fix`, and commit the new migration. Never edit a migration that's already on `main`.
+- A table with one reader's data has a `userId`. Shared tables never do.
+- Tests start their own throwaway Postgres (`packages/db/test/postgres.ts`). They never use the real one.
+
 ## Packages
 
 - Add them to this project with `pnpm add --save-exact`, never globally.
