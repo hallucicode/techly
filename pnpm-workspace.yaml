@@ -12,7 +12,12 @@ blockExoticSubdeps: true
 # Packages can't run install scripts. An unlisted one that tries makes the install fail.
 strictDepBuilds: true
 allowBuilds:
+  esbuild: false
   fsevents: false
+
+# drizzle-kit asks for an old esbuild with a known flaw (GHSA-67mh-4wv8-2f99). Use a fixed one.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
 
 # Nothing gets installed unless someone runs `pnpm install`.
 verifyDepsBeforeRun: error
