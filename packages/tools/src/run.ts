@@ -50,9 +50,18 @@ export function runAll(steps: Step[]): Promise<StepResult[]> {
   );
 }
 
-/** Failures come with their output. Passing steps get one line. */
+/** Vitest passes when tests are skipped. Here a skipped or unfinished test is a failure. */
+export function noneSkipped(result: Result): Result {
+  if (!result.ok || !/^\s*Test.*\b\d+ (skipped|todo)\b/m.test(result.output)) return result;
+  return { ok: false, output: `Some tests were skipped.\n${result.output}` };
+}
+
+/** Failures come with their output. Passing steps get one line, plus any warnings. */
 export function report(results: StepResult[]): string {
   const lines = results.map((r) => `${r.ok ? "pass" : "FAIL"}  ${r.name} (${r.ms} ms)`);
   const details = results.filter((r) => !r.ok).map((r) => `\n--- ${r.name}\n${r.output}`);
-  return [...lines, ...details].join("\n");
+  const warnings = results
+    .filter((r) => r.ok)
+    .flatMap((r) => r.output.split("\n").filter((line) => /\bwarning: /.test(line)));
+  return [...lines, ...warnings, ...details].join("\n");
 }

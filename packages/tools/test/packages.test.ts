@@ -147,12 +147,40 @@ test("running a script never installs missing packages", async () => {
   expect(existsSync(join(dir, "node_modules"))).toBe(false);
 });
 
+test("the package protections are all on", () => {
+  const on = [
+    'savePrefix: ""',
+    "minimumReleaseAge: 10080",
+    "minimumReleaseAgeStrict: true",
+    "trustPolicy: no-downgrade",
+    "blockExoticSubdeps: true",
+    "strictDepBuilds: true",
+    "verifyDepsBeforeRun: error",
+    "pmOnFail: error",
+    "runtime: false",
+    "engineStrict: true",
+  ];
+  const lines = settings.split("\n");
+  expect(on.filter((line) => !lines.includes(line))).toEqual([]);
+  // Settings that let one package skip a rule, such as minimumReleaseAgeExclude.
+  expect(settings).not.toMatch(/exclude|dangerously/i);
+});
+
+test("no package may run its install script", () => {
+  // Allowing one needs the owner's yes. Then name it here.
+  const listed = /^allowBuilds:\n((?: +.+\n)+)/m.exec(settings)?.[1] ?? "";
+  const allowed = listed.split("\n").filter((line) => line && !line.endsWith(": false"));
+  expect(listed).toContain("fsevents");
+  expect(allowed).toEqual([]);
+});
+
 test("every dependency is pinned to an exact version", () => {
   const files = ["package.json", ...globSync("{apps,packages}/*/package.json", { cwd: root })];
   expect(files.length).toBeGreaterThan(1);
   for (const file of files) {
     const manifest = JSON.parse(readFileSync(join(root, file), "utf8"));
-    const all = { ...manifest.dependencies, ...manifest.devDependencies };
+    const { dependencies, devDependencies, optionalDependencies } = manifest;
+    const all = { ...dependencies, ...devDependencies, ...optionalDependencies };
     for (const [name, version] of Object.entries(all)) {
       expect(version, `${name} in ${file}`).toMatch(/^(\d+\.\d+\.\d+\S*|workspace:\*)$/);
     }
@@ -163,7 +191,7 @@ test("every GitHub action is pinned to an exact commit", () => {
   const files = globSync(".github/workflows/*.{yml,yaml}", { cwd: root });
   expect(files.length).toBeGreaterThan(0);
   for (const file of files) {
-    const uses = readFileSync(join(root, file), "utf8").match(/uses:\s*\S+/g) ?? [];
-    for (const line of uses) expect(line, file).toMatch(/uses:\s*(\.\/|\S+@[0-9a-f]{40}$)/);
+    const uses = readFileSync(join(root, file), "utf8").matchAll(/\buses["']?\s*:\s*(\S+)/g);
+    for (const [, action] of uses) expect(action, file).toMatch(/^["']?[^.]\S*@[0-9a-f]{40}["']?$/);
   }
 });

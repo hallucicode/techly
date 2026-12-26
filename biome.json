@@ -6,7 +6,11 @@
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": { "noExplicitAny": "error" },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noFocusedTests": "error",
+        "noSkippedTests": "error"
+      },
       "style": { "noNonNullAssertion": "error" },
       "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
       "complexity": { "useLiteralKeys": "off" }

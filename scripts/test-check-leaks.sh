@@ -49,6 +49,24 @@ deleted_key() { new_repo "$1"; echo "gh""p_$r32" > a; git add a; git commit -q -
   result "$1, GitHub check" blocked "$(outcome scripts/check-leaks.sh all)"; }
 message_word() { new_repo "$1"; echo hi > a; git add a; git commit -q -m "for Zaphod" 2>/dev/null
   result "$1" blocked "$(outcome git push -q origin HEAD:refs/heads/x)"; }
+# Any refusal will do here: these are failures, not leaks.
+refusal() { if [ "$(outcome "$@")" = allowed ]; then echo allowed; else echo refused; fi; }
+bytes_case() { new_repo "$1"; printf "$2" > a.bin; git add a.bin
+  result "$1" blocked "$(outcome git commit -qm x)"; }
+colour() { new_repo "$1"; git config color.diff always; echo "gh""p_$r32" > a; git add a
+  result "$1" blocked "$(outcome git commit -qm x)"; }
+tag_message() { new_repo "$1"; echo hi > a; git add a; git commit -qm x 2>/dev/null
+  git tag -a v1 -m "for Zaphod"; git push -q origin HEAD:refs/heads/x 2>/dev/null
+  result "$1" blocked "$(outcome git push -q origin v1)"; }
+git_fails() { new_repo "$1"; echo hi > a; git add a; git commit -qm x 2>/dev/null
+  no_such_commit() { echo "refs/heads/x $(printf 'a%.0s' {1..40}) refs/heads/x 0" | scripts/check-leaks.sh push; }
+  result "$1, unknown commit" refused "$(refusal no_such_commit)"
+  mv .git gone; result "$1, no repo" refused "$(GIT_CEILING_DIRECTORIES="$tmp" refusal scripts/check-leaks.sh all)"; }
+word_list() { # name, wanted, list, its permissions
+  new_repo "$1"; printf "$3" > ../terms; chmod "$4" ../terms; echo "made for zaphod" > a; git add a
+  result "$1" "$2" "$(TECHLY_PRIVATE_TERMS="$PWD/../terms" refusal git commit -qm x)"; }
+unpushed() { new_repo "$1"; echo "gh""p_$r32" > a; git add a; git commit -q --no-verify -m x
+  result "$1" blocked "$(outcome scripts/check-leaks.sh unpushed)"; }
 normal_push() { new_repo "$1"; echo hi > a; git add a; git commit -q -m "Add greeting" 2>/dev/null
   result "$1" allowed "$(outcome git push -q origin HEAD:refs/heads/x)"; }
 
@@ -76,9 +94,27 @@ deleted_key  "key deleted in a later commit" &
 message_word "private word in a commit message" &
 normal_push  "normal push" &
 wait
+commit_case "OpenAI-style key"         blocked a.ts   "sk""-$r32" &
+commit_case "Google key"               blocked a.ts   "AI""za${r32}abc" &
+commit_case "Slack token"              blocked a.ts   "xo""xb-1234567890-abc" &
+commit_case "Stripe key"               blocked a.ts   "sk""_live_$r32" &
+commit_case "npm token"                blocked a.ts   "np""m_${r32}abcd" &
+commit_case "sign-in token"            blocked a.ts   "ey""J$r32.ey""J$r32.x" &
+commit_case "odd file name"            blocked 'a "b".dump' "x" name-only &
+commit_case "file name with a tab"     blocked "$(printf 'a\tb.dump')" "x" name-only &
+bytes_case   "key after an empty byte" "a\\000gh""p_$r32\\n" &
+bytes_case   "key in UTF-16 text"      "$(printf %s "gh""p_$r32" | sed 's/./&\\000/g')" &
+wait
+colour       "key, with coloured diffs turned on" &
+tag_message  "private word in a tag message" &
+git_fails    "git fails" &
+unpushed     "key in a commit that skipped the hook" &
+word_list    "private word, list with Windows line endings" refused 'Zaphod\r\n' 600 &
+word_list    "private word, list can't be read" refused 'Zaphod\n' 000 &
+wait
 
 cat "$tmp"/results/*
 total="$(cat "$tmp"/results/* | wc -l | tr -d ' ')"; fails="$(cat "$tmp"/results/* | grep -vc '^ok' || true)"
 echo "$total checks, $fails failed"
 # A case that dies early writes no result, so the count is checked too.
-[ "$fails" = 0 ] && [ "$total" = 34 ]
+[ "$fails" = 0 ] && [ "$total" = 57 ]

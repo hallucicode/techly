@@ -1,11 +1,11 @@
 // Everything that can be checked offline in seconds. Run it before calling a task done.
 import { checkLeaks } from "./leaks.ts";
-import { report, run, runAll } from "./run.ts";
+import { noneSkipped, report, run, runAll } from "./run.ts";
 
 const results = await runAll([
   { name: "types", run: () => run("tsc", ["--noEmit"]) },
-  { name: "lint and format", run: () => run("biome", ["ci", "."]) },
-  { name: "unit tests", run: () => run("vitest", ["run"]) },
+  { name: "lint and format", run: () => run("biome", ["ci", "--error-on-warnings", "."]) },
+  { name: "unit tests", run: async () => noneSkipped(await run("vitest", ["run"])) },
   { name: "leak check", run: () => checkLeaks() },
 ]);
 

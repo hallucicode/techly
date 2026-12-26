@@ -28,16 +28,17 @@ Never make a check pass by weakening it: don't delete or skip a test, loosen a r
 | `pnpm test:checks`               | Proves the checks catch planted mistakes. Run it after changing a check       |
 | `pnpm fix`                       | Fixes formatting and simple lint problems                                     |
 
-After every edit, a hook checks the file's format and lint, all types, and the related tests. If it reports a problem, fix that before going on.
+After Claude edits a code or settings file, a hook checks its format and lint, all types, and the related tests. If it reports a problem, fix that before going on. It doesn't see files changed by a shell command, so run `pnpm verify-fast` after those.
 
 ## Code
 
 - TypeScript only. Node 24 runs `.ts` files directly, so there's no build step: import with the `.ts` ending, and no `enum` or `namespace`.
 - Apps go in `apps/`, shared code in `packages/`. A package is created by the first task that needs it.
-- Unit tests go in the package's `test/` folder and never use the internet.
+- Unit tests go in the package's `test/` folder, end in `.test.ts` or `.test.tsx`, and never use the internet.
 
 ## Packages
 
-- Add them to this project with `pnpm add --save-exact`, never globally.
+- Add them to the part that needs them, such as `pnpm add --save-exact --filter @techly/tools <name>`. Use `-w` for the whole project. Never install globally.
+- Never use `npm`, `npx` or `pnpm dlx` here. They run install scripts, and `npm` ignores the waiting period.
 - Prefer no new package, then a small one. Say in the pull request what it's for.
 - Versions must be at least 7 days old, and install scripts are blocked. Don't turn either off. Allowing a script needs the owner's yes.
